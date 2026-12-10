@@ -38,7 +38,11 @@
 #define REQ_MAX (8 << 10)
 #define ROWS 50
 #define URL_MAX 1024 /* Q2 Pod's player passes over a longer address (its AU_PATH) */
-#define ITEM_MAX 128 /* and Now Playing has no heart for a longer item */
+/* A queue line at most: an address under URL_MAX, a 255-byte name and 24 bytes more (an address
+ * that long has no item), 1,302 in all. RADIO_MAX of them are under the 256 KB the player reads. */
+#define LINE_ROOM 1536
+#define STATION_MAX 1000 /* a favourite's name and address together, as a line of the file */
+#define ITEM_MAX 128     /* and Now Playing has no heart for a longer item */
 /* No request this long: the app ends, and the next page starts it again. The station plays on:
  * its queue is the player's. */
 #define IDLE_S 600
@@ -65,6 +69,13 @@ static int put_file(const char *path, const void *data, size_t n) {
     if (ok && !rename(tmp, path)) return 1;
     unlink(tmp);
     return 0;
+}
+
+/* Seconds that only run forward: the Q2's clock is often set, over Wi-Fi, after the app starts. */
+static time_t uptime(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec;
 }
 
 static unsigned hash(const char *s) { /* FNV-1a 32 */
@@ -242,14 +253,40 @@ static int slurp(const char *path, char *buf, unsigned *n, unsigned cap) {
     return ok;
 }
 
-/* Favourites into l: favourites.m3u, then (all) every other .m3u and .pls in RADIO_DIR; 0 when
- * they couldn't be read whole. */
+/* url's index in l, else -1. */
+static int index_of(const list_t *l, const char *url) {
+    for (int k = 0; k < l->n; ++k)
+        if (!strcmp(url_of(l, k), url)) return k;
+    return -1;
+}
+
+/* path's stations after those l has, its text at l->len of l's FETCH_MAX + 1 bytes: whether it was
+ * read whole, or isn't there. Each file is parsed by itself, so one .pls's Title1= never names
+ * another's File1=, and a station whose address l already has is left out. */
+static int list_add(list_t *l, const char *path) {
+    unsigned at = l->len, name[RADIO_MAX + 1], url[RADIO_MAX + 1];
+    int ok = slurp(path, l->buf, &l->len, FETCH_MAX);
+    ok = ok && strlen(l->buf + at) == l->len - at; /* an embedded NUL would hide what follows it */
+    int n = playlist(l->buf + at, name, url, RADIO_MAX + 1);
+    for (int i = 0; i < n; ++i) {
+        if (index_of(l, l->buf + at + url[i]) >= 0) continue;
+        if (l->n == RADIO_MAX) {
+            l->truncated = 1;
+            break;
+        }
+        l->name[l->n] = at + name[i], l->url[l->n++] = at + url[i];
+    }
+    if (l->len < FETCH_MAX) ++l->len; /* the NUL that ends this file's text */
+    return ok;
+}
+
+/* Favourites into l: favourites.m3u, then (all) every other .m3u and .pls in RADIO_DIR, 200
+ * stations in all; 0 when favourites.m3u couldn't be read whole. */
 static int favs_read(list_t *l, int all) {
-    char *buf = calloc(FETCH_MAX, 1), path[600];
-    unsigned n = 0;
+    char path[600];
     list_free(l);
-    if (!buf) return 0;
-    int ok = slurp(R(FAVS), buf, &n, FETCH_MAX);
+    if (!(l->buf = calloc(FETCH_MAX + 1, 1))) return 0;
+    int ok = list_add(l, R(FAVS));
     DIR *dir = all ? opendir(R(RADIO_DIR)) : 0;
     for (struct dirent *e; dir && (e = readdir(dir));) {
         const char *dot = strrchr(e->d_name, '.');
@@ -257,13 +294,10 @@ static int favs_read(list_t *l, int all) {
             !strcasecmp(e->d_name, "favourites.m3u"))
             continue;
         snprintf(path, sizeof path, "%s/%s", R(RADIO_DIR), e->d_name);
-        slurp(path, buf, &n, FETCH_MAX);
+        list_add(l, path);
     }
     if (dir) closedir(dir);
-    ok = ok && strlen(buf) == n; /* an embedded NUL would hide the remaining favourites */
-    list_set(l, buf, n, 0, 0);
-    free(buf);
-    return l->buf != 0 && ok;
+    return ok;
 }
 
 /* An .m3u at path, written whole: l's stations but skip, then more's station at. */
@@ -285,22 +319,18 @@ static int m3u_write(const char *path, const list_t *l, int skip, const list_t *
     return ok;
 }
 
-/* url's index in l, else -1. */
-static int index_of(const list_t *l, const char *url) {
-    for (int k = 0; k < l->n; ++k)
-        if (!strcmp(url_of(l, k), url)) return k;
-    return -1;
-}
-
 /* l's station i in favourites.m3u (want 1), out of it (0), or the other of what it is (-1): what
  * it is now, -1 when the file couldn't be read whole or written. A file already at RADIO_MAX is
- * never rewritten to take one more, so nothing past it is lost. */
+ * never rewritten to take one more, so nothing past it is lost, and a station over STATION_MAX is
+ * not taken, so the file stays one that reads whole. */
 static int fav_put(const list_t *l, int i, int want) {
     list_t favs = { 0 };
     int ok = favs_read(&favs, 0), found = index_of(&favs, url_of(l, i));
     int on = want < 0 ? found < 0 : want;
     if (ok && on != (found >= 0)) {
-        if (favs.truncated || (on && favs.n == RADIO_MAX)) ok = 0;
+        if (favs.truncated || (on && (favs.n == RADIO_MAX ||
+                                      strlen(name_of(l, i)) + strlen(url_of(l, i)) > STATION_MAX)))
+            ok = 0;
         mkdir(R(RADIO_DIR), 0777);
         ok = ok && m3u_write(R(FAVS), &favs, on ? -1 : found, on ? l : 0, i);
     }
@@ -330,6 +360,19 @@ static size_t got(char *data, size_t size, size_t n, void *ctx) {
     return size * n;
 }
 
+/* Whether the page that asked on fd has gone: Q2 Pod shuts only its writing side while it waits
+ * for the answer, and closes its end when it gives up or the user goes back. */
+static int asking = -1; /* the request being answered: its socket */
+static int gone(int fd) {
+    struct pollfd p = { fd, 0, 0 };
+    return fd >= 0 && poll(&p, 1, 0) > 0 && (p.revents & (POLLHUP | POLLERR));
+}
+/* About once a second of a transfer: ended when the page has gone, so the next request, waiting
+ * behind this one, is answered inside its own 15 s. */
+static int progress(void *u, long long a, long long b, long long c, long long d) {
+    return gone(asking);
+}
+
 #ifdef HOST /* the checks answer for the directory */
 static unsigned (*fetch_stub)(const char *path, char *body);
 #endif
@@ -354,6 +397,9 @@ static unsigned fetch(const char *path, char *body) {
     curl_easy_setopt(c, 10018, "q2-radio/" VERSION); /* USERAGENT, as the directory asks */
     curl_easy_setopt(c, 20011, got);                 /* WRITEFUNCTION */
     curl_easy_setopt(c, 10001, &b);                  /* WRITEDATA */
+    curl_easy_setopt(c, 20219, progress);            /* XFERINFOFUNCTION */
+    curl_easy_setopt(c, 43, 0L);                     /* NOPROGRESS off, for it */
+    curl_easy_setopt(c, 234, 1L);                    /* PATH_AS_IS: a search for ".." stays one */
     if (!access(CA_FILE, R_OK)) curl_easy_setopt(c, 10065, CA_FILE);  /* CAINFO */
     curl_easy_setopt(c, 64, 1L);                                      /* SSL_VERIFYPEER */
     curl_easy_setopt(c, 81, 2L);                                      /* SSL_VERIFYHOST */
@@ -461,14 +507,14 @@ static int unavailable(rep_t *r) {
 /* The directory's path as l, kept under key while it is fresh: 1, or 0 with r saying why not. */
 static int directory(rep_t *r, list_t *l, const char *key, const char *path, int pick, int coded,
                      int az) {
-    if (!strcmp(l->key, key) && time(0) - l->at < KEEP_S) return 1;
+    if (!strcmp(l->key, key) && uptime() - l->at < KEEP_S) return 1;
     char *body = calloc(FETCH_MAX, 1);
     unsigned n = body ? fetch(path, body) : 0;
     if (n) {
         list_set(l, body, n, pick, coded);
         if (az) list_sort(l);
         snprintf(l->key, sizeof l->key, "%s", key);
-        l->at = time(0);
+        l->at = uptime();
     }
     free(body);
     return n ? 1 : unavailable(r);
@@ -476,10 +522,8 @@ static int directory(rep_t *r, list_t *l, const char *key, const char *path, int
 
 /* The station last played into l. */
 static void last_read(list_t *l) {
-    char buf[2048];
-    unsigned n = 0;
-    slurp(R(LAST), buf, &n, sizeof buf);
-    list_set(l, buf, n, 0, 0);
+    list_free(l);
+    if ((l->buf = calloc(FETCH_MAX + 1, 1))) list_add(l, R(LAST));
 }
 
 /* op's stations (arg: a country's code, a genre or a search's text) into st: 1, or 0 with r saying
@@ -549,6 +593,7 @@ static void page_stations(rep_t *r, const char *op, const char *arg, const char 
 }
 
 static int pick_row(rep_t *r, int i) {
+    if (strlen(url_of(&pk, i)) >= 100) return 1; /* no request carries it: left out */
     return row(r, "list", pk.key[0] == 'g' ? "genre" : "country", name_of(&pk, i), "",
                url_of(&pk, i));
 }
@@ -616,39 +661,45 @@ static int stamp(char *o, size_t room) {
     return snprintf(o, room, "%lx%xp%u", (unsigned long)time(0), (unsigned)getpid(), ++seq);
 }
 
-/* A station pressed: its list becomes the player's queue, started at it, and it is kept in LAST.
- * A line: address, title (the station), artist (none: a scrobbler takes no song without one),
- * album, cover (none), seconds (0: it has no end), then the heart's item, the address itself, and
- * whether it is a favourite now.
+/* st's station i as a queue line at t, LINE_ROOM bytes at most: its length. A line: address, title
+ * (the station, 255 bytes of it), artist (none: a scrobbler takes no song without one), album,
+ * cover (none), seconds (0: it has no end), then the heart's item, the address itself, and whether
+ * it is a favourite now.
  * ponytail: a station whose address is ITEM_MAX bytes or more has no heart on Now Playing; hold
  * Play/Pause on its row instead. A hash as its item would need the queue kept on the card. */
+static size_t queue_line(char *t, const list_t *favs, int i) {
+    const char *url = url_of(&st, i), *name = name_of(&st, i);
+    size_t n = (size_t)sprintf(t, "%s\t", url), len = strlen(name);
+    if (len > 255)
+        for (len = 255; len && ((unsigned char)name[len] & 0xc0) == 0x80;) --len;
+    for (size_t k = 0; k < len; ++k) t[n++] = name[k] == '\t' ? ' ' : name[k];
+    return n + (size_t)sprintf(t + n, "\t\t" ALBUM "\t\t0\t%s\t%d\n",
+                               strlen(url) < ITEM_MAX ? url : "", index_of(favs, url) >= 0);
+}
+
+/* A station pressed: its list becomes the player's queue, started at it, and it is kept in LAST.
+ * The player counts only the lines it keeps, so start counts the playable ones before it. */
 static void act_play(rep_t *r, const char *ctx) {
-    int at = pick(r, ctx), start = -1;
+    enum { HEAD = 32 }; /* the header's room, before the lines */
+    int at = pick(r, ctx), start = 0;
     if (at < 0) return;
     if (!has_cap("urls")) return say(r, "Update Q2 Pod to play stations");
     if (!playable(url_of(&st, at))) return say(r, "Can't play this station");
     list_t favs = { 0 };
     favs_read(&favs, 0);
-    size_t room = 64, n = 0;
-    for (int i = 0; i < st.n; ++i)
-        room += strlen(name_of(&st, i)) + 2 * strlen(url_of(&st, i)) + sizeof ALBUM + 16;
-    char *t = malloc(room), seq[64];
-    int lines = 0;
-    for (int i = 0; t && i < st.n; ++i) /* the lines the player keeps before it: its start */
-        if (playable(url_of(&st, i)) && i < at) ++lines;
-    if (t) n = (size_t)sprintf(t, "#Q2URLS/1\tstart=%d\n", start = lines);
+    char *t = malloc(HEAD + (size_t)st.n * LINE_ROOM), head[HEAD], seq[64];
+    size_t n = 0;
     for (int i = 0; t && i < st.n; ++i) {
-        const char *url = url_of(&st, i);
-        if (!playable(url)) continue;
-        n += (size_t)sprintf(t + n, "%s\t", url);
-        for (const char *c = name_of(&st, i); *c; ++c) t[n++] = *c == '\t' ? ' ' : *c;
-        n += (size_t)sprintf(t + n, "\t\t" ALBUM "\t\t0\t%s\t%d\n",
-                             strlen(url) < ITEM_MAX ? url : "", index_of(&favs, url) >= 0);
+        if (!playable(url_of(&st, i))) continue;
+        if (i < at) ++start;
+        n += queue_line(t + HEAD + n, &favs, i);
     }
     list_free(&favs);
+    size_t h = (size_t)snprintf(head, sizeof head, "#Q2URLS/1\tstart=%d\n", start);
+    if (t) memcpy(t + HEAD - h, head, h);
     int k = stamp(seq, sizeof seq);
     k += snprintf(seq + k, sizeof seq - (size_t)k, " %s\n", URLS);
-    if (start < 0 || !put_file(R(URLS), t, n) || !put_file(R(PLAY), seq, (size_t)k))
+    if (!t || !put_file(R(URLS), t + HEAD - h, n + h) || !put_file(R(PLAY), seq, (size_t)k))
         say(r, "Can't start the station");
     else {
         list_t none = { 0 };
@@ -672,14 +723,16 @@ static void act_fav(rep_t *r, const char *ctx) {
  * empty line between presses. Taken as its docs/librespot.md says: renamed aside, read a second
  * later (a press written as the rename happens lands in the renamed file), then removed. A line
  * that isn't whole is dropped. The station's name is the queue's, else LAST's, else its address.
- * Called every second; a file a run left renamed is read at the next start. */
+ * Called every second; a file a run left renamed is read at the next start.
+ * ponytail: a log over FETCH_MAX (thousands of presses) loses its tail, and each press reads and
+ * writes favourites.m3u; one pass over the log with one write, if a backlog ever shows. */
 static void favs_take(void) {
     static time_t taken;
     if (access(R(FAV_TAKING), F_OK)) {
-        if (!rename(R(FAV_LOG), R(FAV_TAKING))) taken = time(0);
+        if (!rename(R(FAV_LOG), R(FAV_TAKING))) taken = uptime();
         return;
     }
-    if (time(0) - taken < 1) return;
+    if (uptime() - taken < 2) return; /* whole seconds: at least one */
     char *log = calloc(FETCH_MAX, 1), *queue = calloc(FETCH_MAX, 1);
     unsigned n = 0, qn = 0;
     if (log && queue)
@@ -738,6 +791,12 @@ static void handle(char **a, int n, rep_t *r) {
         snprintf(r->status, sizeof r->status, "unsupported");
 }
 
+static int hexv(char c) {
+    return c >= '0' && c <= '9'                 ? c - '0'
+           : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10
+                                                : -1;
+}
+/* s's escapes undone in place: 0 when one isn't a % and two hex digits, or is a NUL's. */
 static int unescape(char *s) {
     char *o = s;
     for (; *s; ++o) {
@@ -745,9 +804,9 @@ static int unescape(char *s) {
             *o = *s++;
             continue;
         }
-        unsigned v;
-        if (!s[1] || !s[2] || sscanf(s + 1, "%2x", &v) != 1 || !v) return 0;
-        *o = (char)v, s += 3;
+        int hi = hexv(s[1]), lo = hi < 0 ? -1 : hexv(s[2]);
+        if (lo < 0 || !(hi << 4 | lo)) return 0;
+        *o = (char)(hi << 4 | lo), s += 3;
     }
     *o = 0;
     return 1;
@@ -761,8 +820,13 @@ static void serve_one(int fd) {
     int n = 0;
     for (int in; n < REQ_MAX && (in = (int)read(fd, req + n, (size_t)(REQ_MAX - n))) > 0;) n += in;
     req[n] = 0;
+    if (gone(fd)) { /* given up on while it waited behind another: nothing to do for it */
+        close(fd);
+        return;
+    }
+    asking = fd;
     r.n = r.count = 0, r.status[0] = r.msg[0] = r.cursor[0] = 0;
-    char *a[16], *first = !strncmp(req, "Q2SPOT/1\n", 9) ? req + 9 : 0;
+    char *a[16], *first = n < REQ_MAX && !strncmp(req, "Q2SPOT/1\n", 9) ? req + 9 : 0;
     int k = 0;
     if (first) {
         first[strcspn(first, "\n")] = 0;
@@ -782,6 +846,7 @@ static void serve_one(int fd) {
     if (write(fd, head, (size_t)h) == h)
         for (int at = 0, w; at < r.n; at += w)
             if ((w = (int)write(fd, r.rows + at, (size_t)(r.n - at))) <= 0) break;
+    asking = -1;
     close(fd);
 }
 
@@ -803,12 +868,12 @@ static int serve(void) {
     int s = socket(AF_UNIX, SOCK_STREAM, 0);
     if (s < 0 || bind(s, (struct sockaddr *)&addr, sizeof addr) || listen(s, 4)) return 1;
     mkdir(R(RADIO_DIR), 0777); /* where the user's own .m3u and .pls lists go */
-    time_t last = time(0);
-    while (!quit && time(0) - last <= IDLE_S) {
+    time_t last = uptime();
+    while (!quit && uptime() - last <= IDLE_S) {
         struct pollfd p = { s, POLLIN, 0 };
         if (poll(&p, 1, 1000) > 0) {
             int fd = accept(s, 0, 0);
-            if (fd >= 0) serve_one(fd), last = time(0);
+            if (fd >= 0) serve_one(fd), last = uptime();
         }
         favs_take();
     }

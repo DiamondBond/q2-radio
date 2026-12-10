@@ -2,7 +2,7 @@
 
 Internet radio for [Q2 Pod](https://github.com/DiamondBond/q2-pod): your own station lists and [radio-browser.info](https://www.radio-browser.info)'s directory, played by Q2 Pod's own player.
 
-A card app for the Shanling Q2. Unzip `radio.zip` at the card's root (it holds one folder, `.radio`), or install it from Q2 Pod's App Store where it is listed. It then appears in **Streaming** as **Internet Radio**. It needs Q2 Pod 1.7.3 or later; on an older one, a press on a station says so.
+A card app for the Shanling Q2. Unzip `radio.zip` at the card's root (it holds one folder, `.radio`), or install it from Q2 Pod's App Store where it is listed. It then appears in **Streaming** as **Internet Radio**. It needs Q2 Pod 1.7.3 or later, and 1.8.1 for the heart on Now Playing; on an older one, a press on a station says so.
 
 ## Stations
 
@@ -18,7 +18,7 @@ Internet Radio
 
 **Search** is the magnifying glass in the title bar, or the first row where the theme has no title bar. It finds stations by a part of their name.
 
-Favourites are the files in the `Radio` folder at the card's root: `favourites.m3u` first, then every other `.m3u` and `.pls` there, so a list from a computer or from a station's website only has to be copied in. A list holds 200 stations.
+Favourites are the files in the `Radio` folder at the card's root: `favourites.m3u` first, then every other `.m3u` and `.pls` there, so a list from a computer or from a station's website only has to be copied in. Favourites shows 200 stations in all, a station that is in two lists once.
 
 Top Stations, By Country, By Genre and Search need Wi-Fi. Favourites and Featured list without it, and play with it.
 
@@ -30,6 +30,8 @@ Press a station. It plays on Q2 Pod's **Now Playing**, as a song does: the wheel
 | --- | --- |
 | Add a station to Favourites, or take it out | Hold **Play/Pause** on its row, or tap the heart on Now Playing |
 | Play the last station again | **Last Played** |
+
+The hold and the heart change `favourites.m3u` only. A station from one of your own lists stays in Favourites until you take it out of that file.
 
 A heart tapped on Now Playing is written to Favourites while the app runs: within seconds when you have just used its page, else the next time you open Internet Radio.
 

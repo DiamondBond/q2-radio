@@ -54,7 +54,7 @@ static unsigned directory_stub(const char *path, char *body) {
         n = sprintf(body, "name,iso_3166_1,stationcount\nThe Netherlands,NL,900\nGermany,DE,5000\n"
                           "\"Korea, Republic of\",KR,300\n");
     else if (!strncmp(path, "/csv/tags", 9))
-        n = sprintf(body, "name,stationcount\npop,9000\nclassic rock,4000\n");
+        n = sprintf(body, "name,stationcount\npop,9000\nclassic rock,4000\n%0120d,5\n", 7);
     else if (strstr(path, "byname/nothing"))
         n = sprintf(body, "#EXTM3U\n");
     else if (strstr(path, "topvote")) { /* 120 stations: three pages */
@@ -131,6 +131,26 @@ static void check_favourites(void) {
     assert(fav_put(&one, 0, 0) == 0 && fav_put(&one, 0, 0) == 0);
     assert(!strcmp(get(FAVS), "#EXTM3U\n"));
 
+    /* each list is read by itself (two .pls files both have a File1 and a Title1), and a station
+     * in two of them is listed once */
+    put(RADIO_DIR "/b.pls", "[playlist]\nFile1=http://beta/1\nTitle1=Beta\n");
+    put(RADIO_DIR "/c.m3u", "#EXTINF:-1,Again\nhttp://pls/1\n#EXTINF:-1,Gamma\nhttp://gamma/1\n");
+    assert(favs_read(&l, 1) && l.n == 3);
+    int alpha = index_of(&l, "http://pls/1"), beta = index_of(&l, "http://beta/1");
+    assert(alpha >= 0 && beta >= 0 && index_of(&l, "http://gamma/1") >= 0);
+    assert(!strcmp(name_of(&l, beta), "Beta"));
+    assert(!strcmp(name_of(&l, alpha), "From a PLS") || !strcmp(name_of(&l, alpha), "Again"));
+    /* one in favourites.m3u twice goes in one hold; one too long for a line is not taken */
+    put(FAVS, "#EXTM3U\n#EXTINF:-1,Twice\nhttp://jazz/1\nhttp://keep/1\nhttp://jazz/1\n");
+    assert(fav_put(&one, 0, -1) == 0);
+    assert(!strcmp(get(FAVS), "#EXTM3U\n#EXTINF:-1,http://keep/1\nhttp://keep/1\n"));
+    static char longname[1200], big[1400];
+    memset(longname, 'n', sizeof longname - 1);
+    int bn = sprintf(big, "#EXTINF:-1,%s\nhttp://long/1\n", longname);
+    list_set(&l, big, (unsigned)bn, 0, 0);
+    assert(l.n == 1 && fav_put(&l, 0, 1) == -1 && !strstr(get(FAVS), "long"));
+    unlink(R(FAVS));
+
     /* a full file is never rewritten to take one more, nor one a station too long to hold */
     static char full[64 * (RADIO_MAX + 2)];
     int n = 0;
@@ -186,6 +206,7 @@ static void check_pages(void) {
     assert(fetches == before);
     reply = ask("12\tgenres\n");
     assert(strstr(reply, "list\tgenre\tclassic rock\t\tclassic rock\t"));
+    assert(rows(reply) == 3 && !strstr(reply, "0007")); /* Search and two genres */
     ask("13\tgenre\tclassic rock\n");
     assert(!strcmp(asked, "/m3u/stations/bytagexact/classic%20rock" QUERY));
     ask("14\tsearch\tjazz & co\n");
@@ -196,6 +217,23 @@ static void check_pages(void) {
     assert(!strncmp(reply, "Q2SPOT/1\n16\terror\t", 18) && rows(reply) == 0);
     down = 0;
     assert(!strncmp(ask("17\tnope\n"), "Q2SPOT/1\n17\tunsupported\t", 24));
+    assert(strstr(ask("18\tsearch\t%1 x\n"), "\tbad\t"));
+    assert(strstr(ask("18\tsearch\t%00\n"), "\tbad\t"));
+    static char huge[REQ_MAX + 64];
+    memset(huge, 'x', sizeof huge - 2), memcpy(huge, "18\tsearch\t", 10);
+    huge[sizeof huge - 2] = '\n';
+    assert(strstr(ask(huge), "\tbad\t"));
+    /* a page that gave up while its request waited is not answered, nor its work done */
+    int sv[2], was = fetches;
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
+    assert(write(sv[0], "Q2SPOT/1\n19\tsearch\tgone\n", 24) == 24);
+    assert(!gone(sv[1]));
+    shutdown(sv[0], SHUT_WR);
+    assert(!gone(sv[1])); /* waiting for its answer */
+    close(sv[0]);
+    assert(gone(sv[1]));
+    serve_one(sv[1]);
+    assert(fetches == was);
     assert(!strncmp(ask("x\n"), "Q2SPOT/1\nx\tbad\t", 15)); /* no op */
 }
 
@@ -250,6 +288,21 @@ static void check_play(void) {
     assert(strstr(ask(req), "\tok\tUpdate Q2 Pod to play stations\t"));
     put(CAPS, "urls pages fav playkept\n");
 
+    /* a name longer than Now Playing shows is cut for the queue, on a whole character */
+    static char wide[700];
+    int w = sprintf(wide, "#EXTM3U\n#EXTINF:-1,");
+    for (int i = 0; i < 150; ++i) w += sprintf(wide + w, "\xc3\xa9"); /* 300 bytes of e-acute */
+    sprintf(wide + w, "\nhttp://wide.example/1\n");
+    put(FAVS, wide);
+    const char *wc = strstr(ask("28\tfavs\n"), " favs\tfav");
+    assert(wc);
+    while (wc[-1] != '\t') --wc; /* its context's start */
+    snprintf(req, sizeof req, "29\tplay\t%.*s\n", (int)strcspn(wc, "\t"), wc);
+    assert(!strncmp(ask(req), "Q2SPOT/1\n29\tok\t\t\n", 17));
+    const char *q = strchr(get(URLS), '\n') + 1;
+    assert(!strncmp(q, "http://wide.example/1\t", 22) && strcspn(q + 22, "\t") == 254);
+    unlink(R(FAVS));
+
     /* Play/Pause held on a row: in, then out */
     snprintf(req, sizeof req, "27\tfav\t%s\n", context(ask("4\tfeatured\n"), "KEXP"));
     assert(strstr(ask(req), "\tok\tAdded to Favourites\t"));
@@ -271,7 +324,9 @@ static void check_hearts(void) {
     favs_take(); /* set aside */
     assert(access(R(FAV_LOG), F_OK) && !access(R(FAV_TAKING), F_OK));
     assert(strstr(get(FAVS), "Zulu")); /* not read yet */
-    sleep(1);
+    favs_take(); /* too soon: a press written as the file was set aside may still land */
+    assert(!access(R(FAV_TAKING), F_OK));
+    sleep(2);
     favs_take();
     assert(access(R(FAV_TAKING), F_OK));
     assert(!strcmp(get(FAVS), "#EXTM3U\n#EXTINF:-1,From the Queue\nhttp://q.example/1\n"
