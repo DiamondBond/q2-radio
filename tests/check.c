@@ -280,6 +280,16 @@ static void check_play(void) {
     assert(!strncmp(ask(req), "Q2SPOT/1\n23\tok\t\t\n", 17));
     assert(!strcmp(get(URLS), "#Q2URLS/1\tstart=0\nhttp://z.example/a\tZulu FM\t\tInternet Radio"
                               "\t\t0\thttp://z.example/a\t1\n"));
+    /* a Q2 Pod with the station player: the list as stations, a favourite marked, the heart's
+     * names found there */
+    put(CAPS, "urls pages fav playkept source\n");
+    snprintf(req, sizeof req, "30\tplay\t%s\n", context(ask("19\tcountry\tNL\n"), "Zulu FM"));
+    assert(!strncmp(ask(req), "Q2SPOT/1\n30\tok\t\t\n", 17));
+    assert(!strcmp(get(STATIONS), "#Q2STATIONS/1\tstart=1\n"
+                                  "https://a.example/b}c\tThe Alpha\n"
+                                  "http://z.example/a\tZulu FM\t1\n"));
+    assert(!strcmp(strchr(get(PLAY), ' '), " /tmp/q2-radio.stations\n"));
+    put(CAPS, "urls pages fav playkept\n");
     /* a row from a list that has changed since: found by its address, or refused */
     assert(strstr(ask("24\tplay\t7 00000000 featured\n"), "\n24\tok\tThis list has changed\t"));
     assert(strstr(ask("25\tplay\tjunk\n"), "\n25\tok\tCan't play that\t"));

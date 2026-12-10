@@ -5,7 +5,7 @@
 # busy and USB storage can always take it. The loop restarts the app after a failure, waiting 5 s
 # and doubling to a minute; an exit of 0 (the app's own, after ten idle minutes) ends it. Q2 Pod
 # stops it with a TERM to the loop's pid in /tmp/q2-radio. A station is not played from here: Q2
-# Pod's own player plays the queue the app leaves in /tmp/q2-radio.urls.
+# Pod plays the list the app leaves in /tmp/q2-radio.stations (or /tmp/q2-radio.urls).
 pid=/tmp/q2-radio
 if [ "$1" != --loop ]; then
     [ -f $pid ] && kill -0 "$(cat $pid)" 2>/dev/null && exit 0

@@ -1,9 +1,10 @@
 /* Internet Radio for the Shanling Q2, a Q2 Pod card app (README.md). Its pages are Q2 Pod's own
  * lists, which this program fills over Q2SPOT/1 (q2-pod's docs/librespot.md): the card's favourite
  * stations (CARD/Radio's .m3u and .pls files) and radio-browser.info's directory, fetched with the
- * Q2's own libcurl. A station plays in Q2 Pod's own player: the list it is in goes to URLS as a URL
- * queue, so the side buttons step through that list, the EQ and every output are the music's, and
- * Now Playing's heart is a favourite here (FAV_LOG). */
+ * Q2's own libcurl. A station plays in Q2 Pod's station player, which shows the song a station plays
+ * and starts it again when it drops: the list it is in goes to STATIONS ("source" in the caps). An
+ * older Q2 Pod plays it in its own player as a URL queue (URLS). Either way the side buttons step
+ * through that list, and Now Playing's heart is a favourite here (FAV_LOG). */
 #include <dirent.h>
 #include <poll.h>
 #include <signal.h>
@@ -28,6 +29,7 @@
 #define CAPS "/tmp/q2-addon.caps" /* the firmware's card-app words */
 #define PLAY "/tmp/q2-radio.play"
 #define URLS "/tmp/q2-radio.urls"      /* the queue Q2 Pod's player plays */
+#define STATIONS "/tmp/q2-radio.stations" /* or, where Q2 Pod has a station player, the list */
 #define CA_FILE "/etc/scrobble-ca.pem" /* Q2 Pod's bundle: ISRG Root X1 signs the directory */
 #define API "https://all.api.radio-browser.info" /* the directory's round-robin name */
 #define QUERY "?order=votes&reverse=true&limit=100&hidebroken=true"
@@ -38,6 +40,7 @@
 #define REQ_MAX (8 << 10)
 #define ROWS 50
 #define URL_MAX 1024 /* Q2 Pod's player passes over a longer address (its AU_PATH) */
+#define STATION_URL 512 /* and its station player one this long */
 /* A queue line at most: an address under URL_MAX, a 255-byte name and 24 bytes more (an address
  * that long has no item), 1,302 in all. RADIO_MAX of them are under the 256 KB the player reads. */
 #define LINE_ROOM 1536
@@ -652,8 +655,8 @@ static int pick(rep_t *r, const char *ctx) {
 static int playable(const char *url) {
     size_t len = strlen(url);
     for (const char *c = url; *c; ++c) len += (*c == '}') * 4;
-    return (!strncmp(url, "http://", 7) || !strncmp(url, "https://", 8)) && len < URL_MAX &&
-           !strchr(url, '\t');
+    return (!strncmp(url, "http://", 7) || !strncmp(url, "https://", 8)) &&
+           (has_cap("source") ? strlen(url) < STATION_URL : len < URL_MAX) && !strchr(url, '\t');
 }
 
 static int stamp(char *o, size_t room) {
@@ -673,9 +676,16 @@ static size_t queue_line(char *t, const list_t *favs, int i) {
     if (len > 255)
         for (len = 255; len && ((unsigned char)name[len] & 0xc0) == 0x80;) --len;
     for (size_t k = 0; k < len; ++k) t[n++] = name[k] == '\t' ? ' ' : name[k];
+    int fav = index_of(favs, url) >= 0;
+    if (has_cap("source")) /* a station list's line: address, name, and 1 for a favourite */
+        return n + (size_t)sprintf(t + n, fav ? "\t1\n" : "\n");
     return n + (size_t)sprintf(t + n, "\t\t" ALBUM "\t\t0\t%s\t%d\n",
-                               strlen(url) < ITEM_MAX ? url : "", index_of(favs, url) >= 0);
+                               strlen(url) < ITEM_MAX ? url : "", fav);
 }
+
+/* Where a station pressed goes: Q2 Pod's station player, which shows the song a station plays and
+ * starts it again when it drops, or else its player's URL queue. */
+static const char *queue_file(void) { return has_cap("source") ? STATIONS : URLS; }
 
 /* A station pressed: its list becomes the player's queue, started at it, and it is kept in LAST.
  * The player counts only the lines it keeps, so start counts the playable ones before it. */
@@ -695,11 +705,13 @@ static void act_play(rep_t *r, const char *ctx) {
         n += queue_line(t + HEAD + n, &favs, i);
     }
     list_free(&favs);
-    size_t h = (size_t)snprintf(head, sizeof head, "#Q2URLS/1\tstart=%d\n", start);
+    size_t h = (size_t)snprintf(head, sizeof head, "%s\tstart=%d\n",
+                                has_cap("source") ? "#Q2STATIONS/1" : "#Q2URLS/1", start);
     if (t) memcpy(t + HEAD - h, head, h);
     int k = stamp(seq, sizeof seq);
-    k += snprintf(seq + k, sizeof seq - (size_t)k, " %s\n", URLS);
-    if (!t || !put_file(R(URLS), t + HEAD - h, n + h) || !put_file(R(PLAY), seq, (size_t)k))
+    k += snprintf(seq + k, sizeof seq - (size_t)k, " %s\n", queue_file());
+    if (!t || !put_file(R(queue_file()), t + HEAD - h, n + h) ||
+        !put_file(R(PLAY), seq, (size_t)k))
         say(r, "Can't start the station");
     else {
         list_t none = { 0 };
@@ -736,7 +748,7 @@ static void favs_take(void) {
     char *log = calloc(FETCH_MAX, 1), *queue = calloc(FETCH_MAX, 1);
     unsigned n = 0, qn = 0;
     if (log && queue)
-        slurp(R(FAV_TAKING), log, &n, FETCH_MAX), slurp(R(URLS), queue, &qn, FETCH_MAX);
+        slurp(R(FAV_TAKING), log, &n, FETCH_MAX), slurp(R(queue_file()), queue, &qn, FETCH_MAX);
     if (n) log[n - 1] = 0; /* slurp's newline: a last line with none of its own stays cut */
     for (char *s = log, *next; s && *s; s = next) {
         next = strchr(s, '\n');

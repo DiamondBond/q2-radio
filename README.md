@@ -1,6 +1,6 @@
 # Internet Radio
 
-Internet radio for [Q2 Pod](https://github.com/DiamondBond/q2-pod): your own station lists and [radio-browser.info](https://www.radio-browser.info)'s directory, played by Q2 Pod's own player.
+Internet radio for [Q2 Pod](https://github.com/DiamondBond/q2-pod): your own station lists and [radio-browser.info](https://www.radio-browser.info)'s directory, played by Q2 Pod's own station player.
 
 A card app for the Shanling Q2. Unzip `radio.zip` at the card's root (it holds one folder, `.radio`), or install it from Q2 Pod's App Store where it is listed. It then appears in **Streaming** as **Internet Radio**. It needs Q2 Pod 1.7.3 or later, and 1.8.1 for the heart on Now Playing; on an older one, a press on a station says so.
 
@@ -35,7 +35,7 @@ The hold and the heart change `favourites.m3u` only. A station from one of your 
 
 A heart tapped on Now Playing is written to Favourites while the app runs: within seconds when you have just used its page, else the next time you open Internet Radio.
 
-- Now Playing shows the station's name. It does not show the song a station is playing.
+- Now Playing shows the station's name and the song it is playing, when the station sends it. A station that drops is started again. Before Q2 Pod 2.0.0, Now Playing shows the station's name only, and a station that drops goes on to the next one.
 - A station whose address is not `http://` or `https://` is listed, and says it can't play.
 - A station whose address is 128 bytes or longer has no heart on Now Playing: hold Play/Pause on its row.
 
@@ -61,7 +61,7 @@ Removing the app removes `.radio/`; the `Radio` folder is not touched.
 
 ## How it works
 
-Q2 Pod draws the pages; the app fills them over Q2 Pod's card-app protocol ([Q2SPOT/1](https://github.com/DiamondBond/q2-pod/blob/main/docs/librespot.md)) on `/tmp/q2-radio.browse.sock`. A pressed station's list is written to `/tmp/q2-radio.urls` as a URL queue, which Q2 Pod's player plays from the station pressed. The app plays nothing itself and ends after ten minutes without a request; the station plays on.
+Q2 Pod draws the pages; the app fills them over Q2 Pod's card-app protocol ([Q2SPOT/1](https://github.com/DiamondBond/q2-pod/blob/main/docs/librespot.md)) on `/tmp/q2-radio.browse.sock`. A pressed station's list is written to `/tmp/q2-radio.stations`, which Q2 Pod's station player plays from the station pressed (`source=1` in `q2app`, and `source` in Q2 Pod's card-app words); before Q2 Pod 2.0.0, to `/tmp/q2-radio.urls` as a URL queue for its own player. The app plays nothing itself and ends after ten minutes without a request; the station plays on.
 
 ## Licence
 
