@@ -63,4 +63,4 @@ Q2 Pod draws the pages; the app fills them over Q2 Pod's card-app protocol ([Q2S
 
 ## Licence
 
-GPL-3.0-or-later. The station directory is [radio-browser.info](https://www.radio-browser.info)'s, a free community service.
+GPL-3.0-only. `src/crt-q2.c` is GPL-2.0-or-later, from q2-groovebox. The station directory is [radio-browser.info](https://www.radio-browser.info)'s, a free community service.
