@@ -1,0 +1,66 @@
+# Internet Radio
+
+Internet radio for [Q2 Pod](https://github.com/DiamondBond/q2-pod): your own station lists and [radio-browser.info](https://www.radio-browser.info)'s directory, played by Q2 Pod's own player.
+
+A card app for the Shanling Q2. Unzip `radio.zip` at the card's root (it holds one folder, `.radio`), or install it from Q2 Pod's App Store where it is listed. It then appears in **Streaming** as **Internet Radio**. It needs Q2 Pod 1.7.3 or later; on an older one, a press on a station says so.
+
+## Stations
+
+```
+Internet Radio
+├── Last Played      the station you played last
+├── Favourites       your own lists, from the card
+├── Featured         six stations to start with
+├── Top Stations     the directory's 100 most voted
+├── By Country       60 countries, then a country's 100 most voted stations
+└── By Genre         60 genres, then a genre's 100 most voted stations
+```
+
+**Search** is the magnifying glass in the title bar, or the first row where the theme has no title bar. It finds stations by a part of their name.
+
+Favourites are the files in the `Radio` folder at the card's root: `favourites.m3u` first, then every other `.m3u` and `.pls` there, so a list from a computer or from a station's website only has to be copied in. A list holds 200 stations.
+
+Top Stations, By Country, By Genre and Search need Wi-Fi. Favourites and Featured list without it, and play with it.
+
+## Playing
+
+Press a station. It plays on Q2 Pod's **Now Playing**, as a song does: the wheel is the volume, Play/Pause pauses, and the side buttons go to the previous or the next station of the list you chose it from. The EQ, the output (the headphone jack, Bluetooth or a USB DAC) and the sleep timer are the music's.
+
+| To | Do |
+| --- | --- |
+| Add a station to Favourites, or take it out | Hold **Play/Pause** on its row, or tap the heart on Now Playing |
+| Play the last station again | **Last Played** |
+
+A heart tapped on Now Playing is written to Favourites while the app runs: within seconds when you have just used its page, else the next time you open Internet Radio.
+
+- Now Playing shows the station's name. It does not show the song a station is playing.
+- A station whose address is not `http://` or `https://` is listed, and says it can't play.
+- A station whose address is 128 bytes or longer has no heart on Now Playing: hold Play/Pause on its row.
+
+## Files
+
+On the card: `Radio/favourites.m3u` (written whole each time a favourite changes), your other lists beside it, and `Radio/.last`, the station played last. These are the files Q2 Pod's built-in Internet Radio used before it became this app, so its favourites carry over, and on a Q2 Pod that still has it both use them side by side. In `.radio/`: the app, and `fav.log`, where Q2 Pod notes each heart tapped on Now Playing until the app takes it.
+
+Removing the app removes `.radio/`; the `Radio` folder is not touched.
+
+## Building
+
+`make` builds `dist/radio.zip` with clang and ld.lld for the Q2 (mipsel, glibc 2.28). The app fetches the directory with the Q2's own libcurl and bundles none, so the build needs two things besides make, zip and unsquashfs:
+
+- **The Q2 sysroot** in `~/.cache/q2/sysroot` (`make SYSROOT=…`).
+- **A Q2 Pod build's `rootfs.squashfs`** (`make ROOTFS=…`; by default the one under `~/git/q2/q2-pod/dist` that sorts last by version).
+
+| Command | Does |
+| --- | --- |
+| `make` | Builds `dist/.radio/` and `dist/radio.zip`, the card app |
+| `make check` | Runs `tests/check.c` on this computer under ASan and UBSan, with a card of its own and the directory's answers given by the check, and checks `run`'s syntax |
+| `make check-q2` | Starts the Q2's binary under `qemu-mipsel-static` with the Q2's libraries, every symbol bound |
+| `make clean` | Removes `build/` and `dist/` |
+
+## How it works
+
+Q2 Pod draws the pages; the app fills them over Q2 Pod's card-app protocol ([Q2SPOT/1](https://github.com/DiamondBond/q2-pod/blob/main/docs/librespot.md)) on `/tmp/q2-radio.browse.sock`. A pressed station's list is written to `/tmp/q2-radio.urls` as a URL queue, which Q2 Pod's player plays from the station pressed. The app plays nothing itself and ends after ten minutes without a request; the station plays on.
+
+## Licence
+
+GPL-3.0-or-later. The station directory is [radio-browser.info](https://www.radio-browser.info)'s, a free community service.
