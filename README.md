@@ -22,6 +22,26 @@ Favourites are the files in the `Radio` folder at the card's root: `favourites.m
 
 Top Stations, By Country, By Genre and Search need Wi-Fi. Favourites and Featured list without it, and play with it.
 
+## Adding a station
+
+**From the directory.** Search for the station by a part of its name, then hold **Play/Pause** on its row to put it in Favourites. ICI Musique and BBC Radio 1, for example, are both found this way.
+
+**By its address.** For a station that isn't in the directory, or to use a stream you choose, make a text file in the card's `Radio` folder whose name ends in `.m3u`, such as `Radio/my stations.m3u`. For each station, write a line with `#EXTINF:-1,` and then its name, and on the next line its stream's address:
+
+```
+#EXTM3U
+#EXTINF:-1,ICI Musique (Montréal)
+http://playerservices.streamtheworld.com/api/livestream-redirect/CBFXFM_SRC.mp3
+#EXTINF:-1,BBC Radio 1
+http://as-hls-ww-live.akamaized.net/pool_01505109/live/ww/bbc_radio_one/bbc_radio_one.isml/bbc_radio_one-audio%3d128000.norewind.m3u8
+```
+
+Its stations show up in Favourites.
+
+- The address is the stream itself, starting with `http://` or `https://`. A station's web page won't play. The station's site, or its page on [radio-browser.info](https://www.radio-browser.info), gives the stream address. The addresses above are only examples, and a station can change its address.
+- Q2 Pod 2.0.0 and later also play HLS streams (addresses ending in `.m3u8`), which is how the BBC streams.
+- Only `.m3u` and `.pls` files in `Radio` are read. Keep your stations in a file of your own: `favourites.m3u` belongs to the app, which rewrites it each time a favourite changes.
+
 ## Playing
 
 Press a station. It plays on Q2 Pod's **Now Playing**, as a song does: the wheel is the volume, Play/Pause pauses, and the side buttons go to the previous or the next station of the list you chose it from. The EQ, the output (the headphone jack, Bluetooth or a USB DAC) and the sleep timer are the music's.
