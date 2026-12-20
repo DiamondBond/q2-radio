@@ -23,7 +23,7 @@
 #define RADIO_DIR CARD "/Radio"
 #define FAVS RADIO_DIR "/favourites.m3u"
 #define LAST RADIO_DIR "/.last"        /* the station last played, as an .m3u */
-#define FAV_LOG CARD "/.radio/fav.log" /* Now Playing's heart presses, from Q2 Pod */
+#define FAV_LOG "/fav.log" /* Now Playing's heart presses, from Q2 Pod */
 #define FAV_TAKING FAV_LOG ".taking"
 #define SOCK "/tmp/q2-radio.browse.sock"
 #define CAPS "/tmp/q2-addon.caps" /* the firmware's card-app words */
@@ -57,7 +57,12 @@ static const char *R(const char *path) {
     static unsigned k;
     const char *root = getenv("RADIO_ROOT");
     char *b = buf[k++ & 3];
-    snprintf(b, sizeof *buf, "%s%s", root ? root : "", path);
+    const char *dir = "";
+    if (!strcmp(path, FAV_LOG) || !strcmp(path, FAV_TAKING)) {
+        dir = getenv("Q2_APP_DIR");
+        if (!dir || !*dir) dir = CARD "/.radio";
+    }
+    snprintf(b, sizeof *buf, "%s%s%s", root ? root : "", dir, path);
     return b;
 }
 

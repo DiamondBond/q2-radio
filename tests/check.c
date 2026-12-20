@@ -358,6 +358,11 @@ int main(void) {
     check_pages();
     check_play();
     check_hearts();
+    setenv("Q2_APP_DIR", "/mnt/mmc/.q2/apps/radio", 1);
+    snprintf(cmd, sizeof cmd, "mkdir -p %s/mnt/mmc/.q2/apps/radio", root);
+    assert(!system(cmd));
+    assert(strstr(R(FAV_LOG), "/mnt/mmc/.q2/apps/radio/fav.log"));
+    check_hearts();
     list_free(&st), list_free(&pk);
     snprintf(cmd, sizeof cmd, "rm -rf %s", root);
     assert(!system(cmd));
