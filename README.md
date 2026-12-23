@@ -61,9 +61,9 @@ A heart tapped on Now Playing is written to Favourites while the app runs: withi
 
 ## Files
 
-On the card: `Radio/favourites.m3u` (written whole each time a favourite changes), your other lists beside it, and `Radio/.last`, the station played last. These are the files Q2 Pod's built-in Internet Radio used before it became this app, so its favourites carry over, and on a Q2 Pod that still has it both use them side by side. In `.radio/`: the app, and `fav.log`, where Q2 Pod notes each heart tapped on Now Playing until the app takes it.
+On the card: `Radio/favourites.m3u` (written whole each time a favourite changes), your other lists beside it, and `Radio/.last`, the station played last. These are the files Q2 Pod's built-in Internet Radio used before it became this app, so its favourites carry over, and on a Q2 Pod that still has it both use them side by side. Q2 Pod records each tap on the Now Playing heart in `fav.log` until the app reads it. Look for that file in `.q2/apps/radio/` or, before the move, in `.radio/`.
 
-Removing the app removes `.radio/`; the `Radio` folder is not touched.
+Removing the app deletes its app folder and keeps the `Radio` folder.
 
 ## Building
 
